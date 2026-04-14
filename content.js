@@ -118,19 +118,11 @@
     return { success: false, error: 'No message content could be extracted.' };
   }
 
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = title.replace(/[^a-z0-9]/gi, '_').toLowerCase() + '.md';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(a.href);
-
   return {
     success: true,
     title: title,
     messageCount: messageCount,
-    sizeKB: parseFloat((md.length / 1024).toFixed(1))
+    sizeKB: parseFloat((md.length / 1024).toFixed(1)),
+    markdown: md
   };
 })();

@@ -1,5 +1,6 @@
 const statusBar = document.getElementById('status');
-const exportBtn = document.getElementById('export-btn');
+const downloadBtn = document.getElementById('download-btn');
+const copyBtn = document.getElementById('copy-btn');
 const resultDiv = document.getElementById('result');
 
 let activeTabId = null;
@@ -19,7 +20,8 @@ async function init() {
 
   activeTabId = tab.id;
   setStatus('ready', 'Ready to export this conversation.');
-  exportBtn.disabled = false;
+  downloadBtn.disabled = false;
+  copyBtn.disabled = false;
 }
 
 function setStatus(type, message) {
@@ -32,40 +34,79 @@ function showResult(type, message) {
   resultDiv.textContent = message;
 }
 
-exportBtn.addEventListener('click', async () => {
+async function extractMarkdown() {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: activeTabId },
+    files: ['content.js']
+  });
+
+  const result = results?.[0]?.result;
+
+  if (!result) {
+    throw new Error('No response from the export script. Try refreshing the page.');
+  }
+  if (!result.success) {
+    throw new Error(result.error || 'Export failed for an unknown reason.');
+  }
+
+  return result;
+}
+
+function setButtonLoading(btn, loading) {
+  btn.disabled = loading;
+  if (btn === downloadBtn) {
+    btn.disabled = loading;
+  }
+  if (btn === copyBtn) {
+    btn.disabled = loading;
+  }
+}
+
+downloadBtn.addEventListener('click', async () => {
   if (!activeTabId) return;
 
-  exportBtn.disabled = true;
-  exportBtn.textContent = 'Exporting…';
+  downloadBtn.disabled = true;
+  copyBtn.disabled = true;
   resultDiv.className = '';
 
   try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId: activeTabId },
-      files: ['content.js']
-    });
+    const result = await extractMarkdown();
 
-    const result = results?.[0]?.result;
+    const blob = new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = result.title.replace(/[^a-z0-9]/gi, '_').toLowerCase() + '.md';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
 
-    if (!result) {
-      showResult('error', 'No response from the export script. Try refreshing the page.');
-    } else if (result.success) {
-      showResult('success', `Exported "${result.title}" — ${result.messageCount} messages, ${result.sizeKB} KB`);
-    } else {
-      showResult('error', result.error || 'Export failed for an unknown reason.');
-    }
+    showResult('success', `Downloaded "${result.title}" — ${result.messageCount} messages, ${result.sizeKB} KB`);
   } catch (err) {
-    showResult('error', `Export failed: ${err.message}`);
+    showResult('error', err.message);
   } finally {
-    exportBtn.disabled = false;
-    exportBtn.innerHTML = `
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-        <polyline points="7 10 12 15 17 10"/>
-        <line x1="12" y1="15" x2="12" y2="3"/>
-      </svg>
-      Export to Markdown
-    `;
+    downloadBtn.disabled = false;
+    copyBtn.disabled = false;
+  }
+});
+
+copyBtn.addEventListener('click', async () => {
+  if (!activeTabId) return;
+
+  downloadBtn.disabled = true;
+  copyBtn.disabled = true;
+  resultDiv.className = '';
+
+  try {
+    const result = await extractMarkdown();
+    await navigator.clipboard.writeText(result.markdown);
+    showResult('success', `Copied "${result.title}" to clipboard — ${result.messageCount} messages, ${result.sizeKB} KB`);
+  } catch (err) {
+    showResult('error', err.message);
+  } finally {
+    downloadBtn.disabled = false;
+    copyBtn.disabled = false;
   }
 });
 
